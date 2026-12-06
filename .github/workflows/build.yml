@@ -4,6 +4,10 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing version tag to publish (leave blank for build only)
+        type: string
 
 permissions:
   contents: read
@@ -13,6 +17,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || github.ref }}
       - name: Build Android ARM64
         run: |
           cmake -S . -B build \
@@ -24,7 +30,7 @@ jobs:
         run: |
           zip -j silane-android-arm64-v8a.zip build/libsilane.so
           test "$(unzip -Z1 silane-android-arm64-v8a.zip)" = libsilane.so
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: silane-android-arm64-v8a
           path: |
@@ -33,18 +39,19 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && startsWith(inputs.release_tag, 'v'))
     needs: build
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: silane-android-arm64-v8a
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
         run: |
-          gh release create "$GITHUB_REF_NAME" silane-android-arm64-v8a.zip LICENSE \
+          gh release create "$RELEASE_TAG" silane-android-arm64-v8a.zip LICENSE \
             --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes
